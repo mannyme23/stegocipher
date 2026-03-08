@@ -1,0 +1,794 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>StegoCipher — Hide Messages in Images</title>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Syne:wght@400;600;700&display=swap');
+
+    :root {
+      --bg:       #0a0d0f;
+      --surface:  #111519;
+      --panel:    #141a1f;
+      --border:   #1e2830;
+      --accent:   #00c896;
+      --accent2:  #0084ff;
+      --danger:   #ff4560;
+      --text:     #c8d8e8;
+      --muted:    #4a6070;
+      --mono:     'Share Tech Mono', monospace;
+      --sans:     'Syne', sans-serif;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    /* Animated background grid */
+    body::before {
+      content: '';
+      position: fixed; inset: 0;
+      background-image:
+        linear-gradient(rgba(0,200,150,0.03) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(0,200,150,0.03) 1px, transparent 1px);
+      background-size: 40px 40px;
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    .wrap {
+      position: relative; z-index: 1;
+      max-width: 960px; margin: 0 auto;
+      padding: 40px 20px 60px;
+    }
+
+    /* Header */
+    header {
+      text-align: center;
+      margin-bottom: 48px;
+    }
+    .logo-badge {
+      display: inline-flex; align-items: center; gap: 8px;
+      background: rgba(0,200,150,0.08);
+      border: 1px solid rgba(0,200,150,0.2);
+      border-radius: 50px; padding: 6px 16px;
+      font-family: var(--mono); font-size: 11px;
+      color: var(--accent); letter-spacing: 2px;
+      text-transform: uppercase; margin-bottom: 18px;
+    }
+    .logo-badge::before {
+      content: '';
+      width: 7px; height: 7px; border-radius: 50%;
+      background: var(--accent);
+      box-shadow: 0 0 8px var(--accent);
+      animation: blink 2s ease-in-out infinite;
+    }
+    h1 {
+      font-size: clamp(32px, 6vw, 52px);
+      font-weight: 700; letter-spacing: -1px;
+      line-height: 1.1; margin-bottom: 12px;
+      background: linear-gradient(135deg, #fff 0%, var(--accent) 100%);
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
+    .tagline {
+      color: var(--muted); font-size: 16px; font-family: var(--mono);
+      letter-spacing: 1px;
+    }
+
+    /* Tab switcher */
+    .tabs {
+      display: flex; gap: 4px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px; padding: 4px;
+      margin-bottom: 32px; width: fit-content; margin-inline: auto;
+    }
+    .tab {
+      padding: 10px 28px; border-radius: 10px;
+      font-family: var(--sans); font-size: 14px; font-weight: 600;
+      border: none; cursor: pointer; transition: all 0.2s;
+      letter-spacing: 0.5px; color: var(--muted); background: transparent;
+    }
+    .tab.active {
+      background: var(--accent); color: #000;
+      box-shadow: 0 4px 16px rgba(0,200,150,0.35);
+    }
+    .tab:not(.active):hover { color: var(--text); background: var(--border); }
+
+    /* Panels */
+    .panel { display: none; }
+    .panel.active { display: block; animation: fadeIn 0.3s ease; }
+
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+    @media (max-width: 640px) { .grid { grid-template-columns: 1fr; } }
+
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 20px; padding: 24px;
+    }
+    .card-title {
+      font-size: 11px; letter-spacing: 2px; text-transform: uppercase;
+      color: var(--accent); font-family: var(--mono);
+      margin-bottom: 16px; display: flex; align-items: center; gap: 8px;
+    }
+    .card-title::before {
+      content: ''; width: 18px; height: 1px;
+      background: var(--accent); display: block;
+    }
+
+    /* Drop zone */
+    .dropzone {
+      border: 2px dashed var(--border);
+      border-radius: 14px; padding: 32px 20px;
+      text-align: center; cursor: pointer;
+      transition: all 0.2s; position: relative;
+      background: rgba(255,255,255,0.01);
+    }
+    .dropzone:hover, .dropzone.dragover {
+      border-color: var(--accent);
+      background: rgba(0,200,150,0.04);
+    }
+    .dropzone input[type=file] {
+      position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%;
+    }
+    .drop-icon { font-size: 32px; margin-bottom: 10px; opacity: 0.5; }
+    .drop-text { font-size: 13px; color: var(--muted); line-height: 1.5; }
+    .drop-text strong { color: var(--text); display: block; margin-bottom: 4px; font-size: 15px; }
+
+    /* Image preview */
+    .preview-wrap {
+      display: none; border-radius: 12px; overflow: hidden;
+      border: 1px solid var(--border); position: relative;
+    }
+    .preview-wrap img {
+      width: 100%; display: block; max-height: 220px; object-fit: contain;
+      background: #000;
+    }
+    .preview-info {
+      padding: 10px 14px; background: var(--surface);
+      font-family: var(--mono); font-size: 12px; color: var(--muted);
+      display: flex; justify-content: space-between;
+    }
+    .capacity-bar-wrap {
+      margin-top: 10px;
+    }
+    .capacity-label {
+      display: flex; justify-content: space-between;
+      font-family: var(--mono); font-size: 11px; color: var(--muted);
+      margin-bottom: 6px;
+    }
+    .capacity-bar {
+      height: 4px; background: var(--border); border-radius: 2px; overflow: hidden;
+    }
+    .capacity-fill {
+      height: 100%; background: var(--accent); border-radius: 2px;
+      transition: width 0.3s ease; width: 0%;
+    }
+    .capacity-fill.warn { background: #f0a500; }
+    .capacity-fill.over { background: var(--danger); }
+
+    /* Message textarea */
+    .msg-wrap { margin-top: 16px; }
+    label {
+      display: block; font-size: 11px; letter-spacing: 1.5px;
+      text-transform: uppercase; color: var(--muted);
+      font-family: var(--mono); margin-bottom: 8px;
+    }
+    textarea {
+      width: 100%; background: var(--surface);
+      border: 1px solid var(--border); border-radius: 12px;
+      color: var(--text); font-family: var(--mono); font-size: 13px;
+      padding: 14px; resize: vertical; min-height: 120px;
+      outline: none; transition: border-color 0.2s; line-height: 1.6;
+    }
+    textarea:focus { border-color: var(--accent); }
+    .char-count {
+      text-align: right; font-family: var(--mono); font-size: 11px;
+      color: var(--muted); margin-top: 6px;
+    }
+    .char-count.warn { color: #f0a500; }
+    .char-count.over { color: var(--danger); }
+
+    /* Action button */
+    .btn {
+      width: 100%; padding: 14px; margin-top: 16px;
+      font-size: 15px; font-family: var(--sans); font-weight: 600;
+      letter-spacing: 0.5px; border: none; border-radius: 12px;
+      cursor: pointer; transition: all 0.2s; position: relative;
+      overflow: hidden;
+    }
+    .btn-primary {
+      background: linear-gradient(135deg, var(--accent), #00a07a);
+      color: #000; box-shadow: 0 4px 20px rgba(0,200,150,0.3);
+    }
+    .btn-primary:hover:not(:disabled) {
+      transform: translateY(-2px);
+      box-shadow: 0 8px 28px rgba(0,200,150,0.45);
+    }
+    .btn-primary:disabled { opacity: 0.4; cursor: not-allowed; transform: none; }
+    .btn-secondary {
+      background: rgba(0,132,255,0.12);
+      color: var(--accent2); border: 1px solid rgba(0,132,255,0.25);
+    }
+    .btn-secondary:hover:not(:disabled) {
+      background: rgba(0,132,255,0.2);
+      transform: translateY(-1px);
+    }
+    .btn-secondary:disabled { opacity: 0.4; cursor: not-allowed; }
+
+    /* Progress */
+    .progress-wrap {
+      display: none; margin-top: 16px;
+    }
+    .progress-bar {
+      height: 4px; background: var(--border);
+      border-radius: 2px; overflow: hidden; margin-bottom: 8px;
+    }
+    .progress-fill {
+      height: 100%; width: 0%;
+      background: linear-gradient(90deg, var(--accent), var(--accent2));
+      border-radius: 2px; transition: width 0.1s linear;
+    }
+    .progress-label {
+      font-family: var(--mono); font-size: 11px; color: var(--muted);
+      text-align: center;
+    }
+
+    /* Result card */
+    .result-card {
+      display: none; margin-top: 20px;
+      background: rgba(0,200,150,0.05);
+      border: 1px solid rgba(0,200,150,0.2);
+      border-radius: 16px; padding: 20px; text-align: center;
+    }
+    .result-card.error {
+      background: rgba(255,69,96,0.05);
+      border-color: rgba(255,69,96,0.2);
+    }
+    .result-img {
+      width: 100%; max-height: 200px; object-fit: contain;
+      border-radius: 10px; margin-bottom: 14px; background: #000;
+    }
+    .result-title {
+      font-size: 13px; font-weight: 600; margin-bottom: 6px; color: var(--accent);
+    }
+    .result-card.error .result-title { color: var(--danger); }
+    .result-sub { font-size: 12px; color: var(--muted); font-family: var(--mono); }
+
+    /* Decoded message */
+    .decoded-box {
+      display: none; margin-top: 20px;
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 14px; padding: 20px;
+    }
+    .decoded-label {
+      font-size: 11px; letter-spacing: 2px; text-transform: uppercase;
+      color: var(--accent); font-family: var(--mono); margin-bottom: 12px;
+    }
+    .decoded-text {
+      font-family: var(--mono); font-size: 14px; color: var(--text);
+      line-height: 1.7; white-space: pre-wrap; word-break: break-word;
+      max-height: 200px; overflow-y: auto;
+    }
+    .decoded-text::-webkit-scrollbar { width: 4px; }
+    .decoded-text::-webkit-scrollbar-track { background: var(--border); border-radius: 2px; }
+    .decoded-text::-webkit-scrollbar-thumb { background: var(--accent); border-radius: 2px; }
+
+    /* How it works section */
+    .explainer {
+      margin-top: 48px;
+      border-top: 1px solid var(--border); padding-top: 40px;
+    }
+    .explainer-title {
+      font-size: 11px; letter-spacing: 3px; text-transform: uppercase;
+      color: var(--muted); font-family: var(--mono); margin-bottom: 24px;
+      text-align: center;
+    }
+    .steps {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 16px;
+    }
+    .step-card {
+      background: var(--panel); border: 1px solid var(--border);
+      border-radius: 16px; padding: 20px;
+    }
+    .step-num {
+      font-size: 28px; font-weight: 700; color: var(--border);
+      font-family: var(--mono); margin-bottom: 10px; line-height: 1;
+    }
+    .step-title { font-size: 14px; font-weight: 600; margin-bottom: 6px; }
+    .step-desc { font-size: 12px; color: var(--muted); line-height: 1.6; font-family: var(--mono); }
+
+    /* Toast */
+    .toast {
+      position: fixed; bottom: 32px; left: 50%; transform: translateX(-50%) translateY(80px);
+      background: var(--accent); color: #000;
+      padding: 12px 24px; border-radius: 50px;
+      font-size: 14px; font-weight: 600; font-family: var(--sans);
+      box-shadow: 0 8px 32px rgba(0,200,150,0.4);
+      transition: transform 0.3s cubic-bezier(0.34,1.56,0.64,1);
+      z-index: 999; pointer-events: none;
+    }
+    .toast.show { transform: translateX(-50%) translateY(0); }
+
+    @keyframes blink {
+      0%,100% { opacity: 1; } 50% { opacity: 0.3; }
+    }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(8px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <div class="logo-badge">LSB Steganography</div>
+    <h1>StegoCipher</h1>
+    <p class="tagline">// hide secrets inside ordinary images</p>
+  </header>
+
+  <div class="tabs">
+    <button class="tab active" onclick="switchTab('hide')">🔒 Hide Message</button>
+    <button class="tab" onclick="switchTab('reveal')">🔍 Reveal Message</button>
+  </div>
+
+  <!-- HIDE PANEL -->
+  <div class="panel active" id="panel-hide">
+    <div class="grid">
+
+      <!-- Left: Image upload -->
+      <div class="card">
+        <div class="card-title">Carrier Image</div>
+
+        <div class="dropzone" id="hideDropzone">
+          <input type="file" accept="image/*" id="hideFileInput" onchange="loadHideImage(this)">
+          <div class="drop-icon">🖼️</div>
+          <div class="drop-text">
+            <strong>Drop an image here</strong>
+            PNG, JPG, BMP, GIF · Any size
+          </div>
+        </div>
+
+        <div class="preview-wrap" id="hidePreview">
+          <img id="hidePreviewImg" src="" alt="Preview">
+          <div class="preview-info">
+            <span id="hideImgName">—</span>
+            <span id="hideImgSize">—</span>
+          </div>
+        </div>
+
+        <div class="capacity-bar-wrap" id="hideCapWrap" style="display:none">
+          <div class="capacity-label">
+            <span>Message capacity used</span>
+            <span id="hideCapPct">0%</span>
+          </div>
+          <div class="capacity-bar">
+            <div class="capacity-fill" id="hideCapFill"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right: Message + encode -->
+      <div class="card">
+        <div class="card-title">Secret Message</div>
+
+        <div class="msg-wrap">
+          <label for="hideMsg">Your message</label>
+          <textarea id="hideMsg" placeholder="Type your secret message here..." oninput="updateCapacity()"></textarea>
+          <div class="char-count" id="hideCharCount">0 chars · 0 bits needed</div>
+        </div>
+
+        <button class="btn btn-primary" id="hideBtn" onclick="encodeMessage()" disabled>
+          Encode &amp; Download Image
+        </button>
+
+        <div class="progress-wrap" id="hideProgress">
+          <div class="progress-bar"><div class="progress-fill" id="hideProgressFill"></div></div>
+          <div class="progress-label" id="hideProgressLabel">Encoding...</div>
+        </div>
+
+        <div class="result-card" id="hideResult">
+          <div class="result-title">✓ Message hidden successfully</div>
+          <div class="result-sub" id="hideResultSub"></div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- REVEAL PANEL -->
+  <div class="panel" id="panel-reveal">
+    <div class="grid">
+
+      <!-- Left: Image upload -->
+      <div class="card">
+        <div class="card-title">Encoded Image</div>
+
+        <div class="dropzone" id="revealDropzone">
+          <input type="file" accept="image/*" id="revealFileInput" onchange="loadRevealImage(this)">
+          <div class="drop-icon">🔍</div>
+          <div class="drop-text">
+            <strong>Drop the encoded image</strong>
+            Must be a PNG encoded by StegoCipher
+          </div>
+        </div>
+
+        <div class="preview-wrap" id="revealPreview">
+          <img id="revealPreviewImg" src="" alt="Preview">
+          <div class="preview-info">
+            <span id="revealImgName">—</span>
+            <span id="revealImgSize">—</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right: Decode -->
+      <div class="card">
+        <div class="card-title">Decode</div>
+
+        <p style="font-family:var(--mono);font-size:13px;color:var(--muted);line-height:1.7;margin-bottom:20px;">
+          Upload an image that was encoded with StegoCipher. The hidden message will be extracted from the pixel data automatically.
+        </p>
+
+        <button class="btn btn-secondary" id="revealBtn" onclick="decodeMessage()" disabled>
+          Extract Hidden Message
+        </button>
+
+        <div class="progress-wrap" id="revealProgress">
+          <div class="progress-bar"><div class="progress-fill" id="revealProgressFill"></div></div>
+          <div class="progress-label" id="revealProgressLabel">Decoding...</div>
+        </div>
+
+        <div class="result-card error" id="revealError" style="display:none">
+          <div class="result-title">No hidden message found</div>
+          <div class="result-sub">This image doesn't appear to contain a StegoCipher message.</div>
+        </div>
+
+        <div class="decoded-box" id="decodedBox">
+          <div class="decoded-label">Hidden message</div>
+          <div class="decoded-text" id="decodedText"></div>
+          <button class="btn btn-secondary" style="margin-top:14px" onclick="copyDecoded()">Copy Message</button>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- How it works -->
+  <div class="explainer">
+    <div class="explainer-title">// how it works</div>
+    <div class="steps">
+      <div class="step-card">
+        <div class="step-num">01</div>
+        <div class="step-title">Choose a carrier image</div>
+        <div class="step-desc">Any image works. Larger images can hold longer messages. The image will look completely unchanged after encoding.</div>
+      </div>
+      <div class="step-card">
+        <div class="step-num">02</div>
+        <div class="step-title">LSB encoding</div>
+        <div class="step-desc">Each character of your message is converted to binary and stored in the least-significant bit of pixel colour values — invisible to the human eye.</div>
+      </div>
+      <div class="step-card">
+        <div class="step-num">03</div>
+        <div class="step-title">Download the image</div>
+        <div class="step-desc">The output is a PNG file that looks identical to the original. Share it normally — nobody will know it contains a hidden message.</div>
+      </div>
+      <div class="step-card">
+        <div class="step-num">04</div>
+        <div class="step-title">Decode anytime</div>
+        <div class="step-desc">Drop the encoded PNG into the Reveal tab and the message is extracted instantly. No password needed — security through obscurity.</div>
+      </div>
+    </div>
+  </div>
+
+</div><!-- /wrap -->
+
+<div class="toast" id="toast"></div>
+
+<!-- Hidden canvas for pixel manipulation -->
+<canvas id="workCanvas" style="display:none"></canvas>
+
+<script>
+// ─── State ───────────────────────────────────────────────────
+let hideImageData = null;   // {img, name, w, h}
+let revealImageData = null;
+
+const DELIMITER = '\x00\x01\x02\x03'; // end-of-message marker
+
+// ─── Tab switching ────────────────────────────────────────────
+function switchTab(id) {
+  document.querySelectorAll('.tab').forEach((t,i) => t.classList.toggle('active', ['hide','reveal'][i] === id));
+  document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+  document.getElementById('panel-' + id).classList.add('active');
+}
+
+// ─── Drag and drop ────────────────────────────────────────────
+['hideDropzone','revealDropzone'].forEach(id => {
+  const el = document.getElementById(id);
+  el.addEventListener('dragover', e => { e.preventDefault(); el.classList.add('dragover'); });
+  el.addEventListener('dragleave', () => el.classList.remove('dragover'));
+  el.addEventListener('drop', e => {
+    e.preventDefault(); el.classList.remove('dragover');
+    const file = e.dataTransfer.files[0];
+    if (!file || !file.type.startsWith('image/')) return;
+    if (id === 'hideDropzone') processHideFile(file);
+    else processRevealFile(file);
+  });
+});
+
+// ─── Load images ─────────────────────────────────────────────
+function loadHideImage(input) {
+  if (input.files[0]) processHideFile(input.files[0]);
+}
+function loadRevealImage(input) {
+  if (input.files[0]) processRevealFile(input.files[0]);
+}
+
+function processHideFile(file) {
+  const reader = new FileReader();
+  reader.onload = e => {
+    const img = new Image();
+    img.onload = () => {
+      hideImageData = { img, name: file.name, w: img.naturalWidth, h: img.naturalHeight };
+      document.getElementById('hideDropzone').style.display = 'none';
+      const prev = document.getElementById('hidePreview');
+      prev.style.display = 'block';
+      document.getElementById('hidePreviewImg').src = e.target.result;
+      document.getElementById('hideImgName').textContent = file.name;
+      document.getElementById('hideImgSize').textContent = img.naturalWidth + ' × ' + img.naturalHeight + 'px';
+      updateCapacity();
+      checkHideReady();
+    };
+    img.src = e.target.result;
+  };
+  reader.readAsDataURL(file);
+}
+
+function processRevealFile(file) {
+  const reader = new FileReader();
+  reader.onload = e => {
+    const img = new Image();
+    img.onload = () => {
+      revealImageData = { img, name: file.name, w: img.naturalWidth, h: img.naturalHeight };
+      document.getElementById('revealDropzone').style.display = 'none';
+      const prev = document.getElementById('revealPreview');
+      prev.style.display = 'block';
+      document.getElementById('revealPreviewImg').src = e.target.result;
+      document.getElementById('revealImgName').textContent = file.name;
+      document.getElementById('revealImgSize').textContent = img.naturalWidth + ' × ' + img.naturalHeight + 'px';
+      document.getElementById('revealBtn').disabled = false;
+      // Reset previous results
+      document.getElementById('decodedBox').style.display = 'none';
+      document.getElementById('revealError').style.display = 'none';
+    };
+    img.src = e.target.result;
+  };
+  reader.readAsDataURL(file);
+}
+
+// ─── Capacity meter ───────────────────────────────────────────
+function updateCapacity() {
+  const msg = document.getElementById('hideMsg').value;
+  const fullMsg = msg + DELIMITER;
+  const bitsNeeded = fullMsg.length * 16; // UTF-16 = 16 bits per char
+
+  const cc = document.getElementById('hideCharCount');
+  cc.textContent = msg.length + ' chars · ' + bitsNeeded + ' bits needed';
+
+  if (!hideImageData) return;
+
+  const maxBits = hideImageData.w * hideImageData.h * 3; // 3 channels per pixel, 1 bit each
+  const pct = Math.min(100, Math.round(bitsNeeded / maxBits * 100));
+
+  document.getElementById('hideCapWrap').style.display = 'block';
+  document.getElementById('hideCapPct').textContent = pct + '%';
+  const fill = document.getElementById('hideCapFill');
+  fill.style.width = pct + '%';
+  fill.className = 'capacity-fill' + (pct > 90 ? ' over' : pct > 70 ? ' warn' : '');
+  cc.className = 'char-count' + (pct > 90 ? ' over' : pct > 70 ? ' warn' : '');
+
+  checkHideReady();
+}
+
+function checkHideReady() {
+  const msg = document.getElementById('hideMsg').value.trim();
+  const btn = document.getElementById('hideBtn');
+  if (!hideImageData || !msg) { btn.disabled = true; return; }
+  const fullMsg = msg + DELIMITER;
+  const bitsNeeded = fullMsg.length * 16;
+  const maxBits = hideImageData.w * hideImageData.h * 3;
+  btn.disabled = bitsNeeded > maxBits;
+}
+
+// ─── ENCODE ───────────────────────────────────────────────────
+function encodeMessage() {
+  if (!hideImageData) return;
+  const msg = document.getElementById('hideMsg').value;
+  if (!msg.trim()) return;
+
+  const fullMsg = msg + DELIMITER;
+  const canvas = document.getElementById('workCanvas');
+  const ctx = canvas.getContext('2d');
+  canvas.width  = hideImageData.w;
+  canvas.height = hideImageData.h;
+  ctx.drawImage(hideImageData.img, 0, 0);
+
+  const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  const pixels = imageData.data; // RGBA flat array
+
+  // Build bit array from message (UTF-16)
+  const bits = [];
+  for (let i = 0; i < fullMsg.length; i++) {
+    const code = fullMsg.charCodeAt(i);
+    for (let b = 15; b >= 0; b--) bits.push((code >> b) & 1);
+  }
+
+  const maxBits = (pixels.length / 4) * 3;
+  if (bits.length > maxBits) { showToast('Image too small for this message!'); return; }
+
+  // Show progress
+  const progressWrap = document.getElementById('hideProgress');
+  const progressFill = document.getElementById('hideProgressFill');
+  const progressLabel = document.getElementById('hideProgressLabel');
+  progressWrap.style.display = 'block';
+  document.getElementById('hideBtn').disabled = true;
+  document.getElementById('hideResult').style.display = 'none';
+
+  let bitIndex = 0;
+  const totalBits = bits.length;
+
+  function encodeChunk() {
+    const chunkSize = 50000;
+    const start = bitIndex;
+    const end = Math.min(bitIndex + chunkSize, totalBits);
+
+    for (let i = start; i < end; i++) {
+      // pixel index: each pixel = 4 bytes (RGBA), skip alpha
+      const pixelIndex = Math.floor(i / 3);
+      const channel = i % 3; // R, G, or B
+      const byteIndex = pixelIndex * 4 + channel;
+      pixels[byteIndex] = (pixels[byteIndex] & 0xFE) | bits[i];
+    }
+    bitIndex = end;
+
+    const pct = Math.round(bitIndex / totalBits * 100);
+    progressFill.style.width = pct + '%';
+    progressLabel.textContent = 'Encoding... ' + pct + '%';
+
+    if (bitIndex < totalBits) {
+      requestAnimationFrame(encodeChunk);
+    } else {
+      ctx.putImageData(imageData, 0, 0);
+      // Download
+      canvas.toBlob(blob => {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        const baseName = hideImageData.name.replace(/\.[^.]+$/, '');
+        a.href = url;
+        a.download = baseName + '_stego.png';
+        a.click();
+        URL.revokeObjectURL(url);
+
+        progressWrap.style.display = 'none';
+        const result = document.getElementById('hideResult');
+        result.style.display = 'block';
+        document.getElementById('hideResultSub').textContent =
+          msg.length + ' chars hidden · ' + totalBits + ' bits encoded · saved as ' + baseName + '_stego.png';
+        document.getElementById('hideBtn').disabled = false;
+        showToast('Message hidden! Image downloaded.');
+      }, 'image/png');
+    }
+  }
+
+  requestAnimationFrame(encodeChunk);
+}
+
+// ─── DECODE ───────────────────────────────────────────────────
+function decodeMessage() {
+  if (!revealImageData) return;
+
+  const canvas = document.getElementById('workCanvas');
+  const ctx = canvas.getContext('2d');
+  canvas.width  = revealImageData.w;
+  canvas.height = revealImageData.h;
+  ctx.drawImage(revealImageData.img, 0, 0);
+
+  const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  const pixels = imageData.data;
+
+  const progressWrap = document.getElementById('revealProgress');
+  const progressFill = document.getElementById('revealProgressFill');
+  const progressLabel = document.getElementById('revealProgressLabel');
+  progressWrap.style.display = 'block';
+  document.getElementById('revealBtn').disabled = true;
+  document.getElementById('decodedBox').style.display = 'none';
+  document.getElementById('revealError').style.display = 'none';
+
+  const maxBits = Math.floor(pixels.length / 4) * 3;
+  let bitBuffer = 0;
+  let bitsRead = 0;
+  let message = '';
+  let byteIndex = 0;
+  let found = false;
+
+  function decodeChunk() {
+    const chunkBits = 80000;
+    const end = Math.min(byteIndex + chunkBits, maxBits);
+
+    for (let i = byteIndex; i < end; i++) {
+      const pixelIndex = Math.floor(i / 3);
+      const channel = i % 3;
+      const pIdx = pixelIndex * 4 + channel;
+      const bit = pixels[pIdx] & 1;
+
+      bitBuffer = (bitBuffer << 1) | bit;
+      bitsRead++;
+
+      if (bitsRead === 16) {
+        const charCode = bitBuffer & 0xFFFF;
+        const char = String.fromCharCode(charCode);
+        message += char;
+        bitBuffer = 0;
+        bitsRead = 0;
+
+        // Check for delimiter
+        if (message.endsWith(DELIMITER)) {
+          message = message.slice(0, -DELIMITER.length);
+          found = true;
+          break;
+        }
+        // Safety: stop after 100k chars
+        if (message.length > 100000) break;
+      }
+    }
+
+    byteIndex = end;
+    const pct = Math.round(byteIndex / maxBits * 100);
+    progressFill.style.width = pct + '%';
+    progressLabel.textContent = 'Scanning... ' + pct + '%';
+
+    if (found || byteIndex >= maxBits || message.length > 100000) {
+      progressWrap.style.display = 'none';
+      document.getElementById('revealBtn').disabled = false;
+
+      if (found && message.length > 0) {
+        document.getElementById('decodedBox').style.display = 'block';
+        document.getElementById('decodedText').textContent = message;
+        showToast('Message extracted successfully!');
+      } else {
+        document.getElementById('revealError').style.display = 'block';
+      }
+    } else {
+      requestAnimationFrame(decodeChunk);
+    }
+  }
+
+  requestAnimationFrame(decodeChunk);
+}
+
+// ─── Utilities ────────────────────────────────────────────────
+function copyDecoded() {
+  const txt = document.getElementById('decodedText').textContent;
+  navigator.clipboard.writeText(txt).then(() => showToast('Message copied!'));
+}
+
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), 2800);
+}
+</script>
+</body>
+</html>
