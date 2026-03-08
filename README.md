@@ -2,7 +2,7 @@
 
 A browser-based steganography tool that hides secret text messages inside ordinary images using **LSB (Least Significant Bit)** encoding. The resulting image looks completely identical to the original — nobody can tell a message is hidden inside.
 
-**[Try it live →](https://yourusername.github.io/stegocipher)** *(update after enabling GitHub Pages)*
+**Try it live → https://mannyme23.github.io/stegocipher/**
 
 ---
 
